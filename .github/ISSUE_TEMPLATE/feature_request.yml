@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest a deployment check or workflow improvement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What real deployment problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Desired behavior and example
+    validations:
+      required: true

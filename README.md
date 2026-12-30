@@ -1,0 +1,117 @@
+# Django Deploy Doctor
+
+Read-only **static** deployment diagnostics for Django applications, with optional
+runtime deployment checks and a cPanel/Passenger profile.
+
+Django already provides an excellent `manage.py check --deploy` command.
+Deploy Doctor complements it by inspecting project files without importing them,
+flagging common deployment misconfigurations, and providing a structured report for CI.
+It is an early alpha, not a security audit or an automatic deployment tool.
+
+## Installation
+
+Python 3.10+; the static scanner requires no third-party runtime dependencies.
+Install from a local checkout (not yet published on PyPI):
+
+```bash
+git clone https://github.com/Shayan-02/django-deploy-doctor.git
+cd django-deploy-doctor
+python -m pip install .
+django-doctor --version
+```
+
+## Quick start
+
+From the directory that contains your Django project's manage.py:
+
+```bash
+django-doctor check
+django-doctor check --path /path/to/project --settings config.settings
+django-doctor check --path /path/to/project --hosting cpanel
+django-doctor check --format json --strict
+```
+
+Try the included deliberately insecure fixture from the repository root:
+
+```bash
+django-doctor check --path examples/sample_project --hosting cpanel
+```
+
+Example findings (abbreviated):
+
+```text
+[PASS   ] DJD002 Settings source parsed without importing it.
+[ERROR  ] DJD101 DEBUG is not the literal False.
+[WARNING] DJD102 ALLOWED_HOSTS is empty, invalid, or includes a wildcard.
+[UNKNOWN] DJD107 SECRET_KEY origin could not be verified.
+[PASS   ] DJD203 Passenger startup file parsed; application binding found.
+```
+
+## Features
+
+| Area | Static mode | Opt-in runtime |
+| --- | --- | --- |
+| Settings | Literal checks; dynamic values reported as unknown | Native Django deployment checks |
+| Security | DEBUG, allowed hosts, HTTPS cookies, literal secrets | Django's system check IDs |
+| Static files | Explicit literal STATIC_ROOT | Native checks only |
+| Database | Engine presence, literal password | Attempt connection to default database |
+| Hosting | Inferred WSGI/ASGI source; cPanel Passenger entry point | Django initialization |
+| Output | Human-readable or schema-versioned JSON | Same output format |
+
+### Optional trusted runtime checks
+
+Run inside the **target project's virtual environment**:
+
+```bash
+django-doctor check --runtime --settings config.settings
+django-doctor check --runtime --database --timeout 45
+```
+
+**Only enable runtime mode for trusted project code.** Django setup, app hooks,
+native checks, and optional database connection may run code, use the network, or
+have effects beyond this tool's control. The worker is time-bounded, not a sandbox.
+It does not intentionally run migrations, modify source files, or query application
+data. Runtime check output contains identifiers rather than raw third-party
+diagnostic text. Inspect detailed errors locally with Django's own diagnostic commands.
+
+### CI and exit codes
+
+Use `django-doctor check --strict --format json` for a conservative gate.
+A static "pass" means that particular literal check passed, not that the app is safe.
+
+- **0:** no error-level findings (in strict mode, no warnings or unknown findings either).
+- **1:** error(s); also warnings/unknown results when strict.
+- **2:** invalid CLI arguments.
+
+JSON output exposes `schema_version`, `tool_version`, `mode`, `summary`,
+and `findings`. See [report format](docs/report-format.md).
+
+## Scope and limitations
+
+- Static mode inspects a single inferred/selected settings module; it does not
+  evaluate environment variables, expressions, wildcard imports, arbitrary Python,
+  or settings layering. Arbitrary side effects can invalidate literal assumptions.
+- No network requests, secret-store requests, or target project execution in static mode.
+- Reports do not include literal credential values or raw exceptions.
+- A nonliteral setting is not automatically insecure; inspect it in a trusted environment.
+- The cPanel profile is heuristic and does not change hosting settings or verify a live
+  Passenger deployment. It does not validate DNS, actual TLS, proxy behavior,
+  database migrations, or the real web server.
+- Review all findings; production readiness remains the operator's responsibility.
+
+## Development
+
+```bash
+python -m pip install -e .
+python -m unittest discover -s tests -v
+# Optional real Django integration test:
+python -m pip install 'Django>=5.2,<5.3'
+python -m unittest discover -s tests -v
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [roadmap](docs/roadmap.md),
+and [security policy](SECURITY.md).
+
+## License
+
+MIT. Maintained by Shayan Shahbazi.
