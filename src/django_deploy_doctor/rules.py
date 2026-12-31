@@ -2,12 +2,17 @@
 from dataclasses import replace
 
 from .model import Finding
-from .static import UNKNOWN, MISSING, Snapshot
+from .static import UNKNOWN, MISSING, PathExpression, Snapshot
 
 def _literal_check(snapshot, name, predicate, code, message, advice, severity="warning"):
     value = snapshot.get(name)
     if value is UNKNOWN:
         return Finding(code, "unknown", f"{name} cannot be determined statically.", "Use --runtime in a trusted environment.")
+    if value is MISSING and name in {
+        "SESSION_COOKIE_HTTPONLY", "SECURE_CONTENT_TYPE_NOSNIFF", "X_FRAME_OPTIONS",
+        "SESSION_COOKIE_SAMESITE",
+    }:
+        return Finding(code, "info", f"{name} is not overridden in inspected source.", "Confirm the Django default and effective settings at runtime.")
     if value is MISSING:
         return Finding(code, "unknown", f"{name} is not explicitly assigned.", "Confirm the effective Django setting.")
     try:
@@ -31,7 +36,7 @@ def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
                        "Session cookies are not explicitly HTTPS-only.", "Enable SESSION_COOKIE_SECURE for HTTPS deployments."),
         _literal_check(snapshot, "CSRF_COOKIE_SECURE", lambda x: x is True, "DJD105",
                        "CSRF cookies are not explicitly HTTPS-only.", "Enable CSRF_COOKIE_SECURE for HTTPS deployments."),
-        _literal_check(snapshot, "STATIC_ROOT", lambda x: isinstance(x, str) and bool(x.strip()), "DJD106",
+        _literal_check(snapshot, "STATIC_ROOT", lambda x: isinstance(x, PathExpression) or isinstance(x, str) and bool(x.strip()), "DJD106",
                        "STATIC_ROOT is empty or not a literal path.", "Configure collectstatic output or document your static storage."),
     ]
     key = snapshot.get("SECRET_KEY")
@@ -67,6 +72,9 @@ def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
         ("MIDDLEWARE", lambda x: isinstance(x, (list, tuple)) and "django.middleware.security.SecurityMiddleware" in x, "DJD111", "SecurityMiddleware not detected.", "Review Django's security middleware."),
         ("MIDDLEWARE", lambda x: isinstance(x, (list, tuple)) and "django.middleware.csrf.CsrfViewMiddleware" in x, "DJD112", "CSRF middleware not detected.", "Review CSRF protection."),
         ("SESSION_COOKIE_HTTPONLY", lambda x: x is True, "DJD113", "HTTP-only session cookies not explicit.", "Confirm the effective session cookie setting."),
+        ("SECURE_CONTENT_TYPE_NOSNIFF", lambda x: x is True, "DJD115", "Content type nosniff is not enabled explicitly.", "Confirm the effective setting; supported Django versions default to True."),
+        ("X_FRAME_OPTIONS", lambda x: x in ("DENY", "SAMEORIGIN"), "DJD116", "Unrecognized frame protection policy.", "Use DENY or SAMEORIGIN, or enforce an appropriate CSP frame-ancestors policy."),
+        ("SESSION_COOKIE_SAMESITE", lambda x: x in ("Lax", "Strict"), "DJD117", "Session SameSite is not Lax or Strict.", "Review cross-site session requirements and CSRF controls."),
         ("CSRF_TRUSTED_ORIGINS", lambda x: isinstance(x, (list, tuple)) and all(isinstance(v, str) and v.startswith("https://") for v in x), "DJD114", "Non-HTTPS or invalid trusted CSRF origin.", "Review trusted origins for production."),
     ]
     for setting, predicate, code, message, advice in extra:
@@ -78,8 +86,12 @@ def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
     for finding in findings:
         name = names.get(finding.code)
         path, line = snapshot.locations.get(name, (None, None))
-        result.append(replace(finding, path=path, line=line,
-                              confidence="unknown" if finding.severity == "unknown" else "literal"))
+        confidence = "unknown" if finding.severity == "unknown" else "literal"
+        if isinstance(snapshot.get(name), PathExpression):
+            confidence = "heuristic"
+            if finding.severity == "pass":
+                finding = replace(finding, message=f"{name}: recognizable path expression; filesystem not verified.")
+        result.append(replace(finding, path=path, line=line, confidence=confidence))
     return result
 
 

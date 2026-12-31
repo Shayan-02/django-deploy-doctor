@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from django_deploy_doctor.static import (
-    UNKNOWN, analyze_snapshot, discover_module, inspect_settings, resolve_settings, scan
+    UNKNOWN, PathExpression, analyze_snapshot, discover_module, inspect_settings, resolve_settings, scan
 )
 
 
@@ -37,7 +37,7 @@ SECRET_KEY = os.getenv("MY_KEY")
 STATIC_ROOT = Path("static")
 """))
         self.assertIs(snapshot.get("SECRET_KEY"), UNKNOWN)
-        self.assertIs(snapshot.get("STATIC_ROOT"), UNKNOWN)
+        self.assertIsInstance(snapshot.get("STATIC_ROOT"), PathExpression)
         self.assertIs(snapshot.get("DEBUG"), False)
 
     def test_branch_and_mutation_invalidate_prior_literals(self):

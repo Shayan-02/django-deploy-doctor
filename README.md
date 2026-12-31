@@ -53,10 +53,10 @@ Example findings (abbreviated):
 | --- | --- | --- |
 | Settings | Literal checks; dynamic values reported as unknown | Native Django deployment checks |
 | Security | DEBUG, allowed hosts, HTTPS cookies, literal secrets | Django's system check IDs |
-| Static files | Explicit literal STATIC_ROOT | Native checks only |
+| Static files | Literal or recognized pathlib STATIC_ROOT | Native checks only |
 | Database | Engine presence, literal password | Attempt connection to default database |
-| Hosting | Inferred WSGI/ASGI source; cPanel Passenger entry point | Django initialization |
-| Output | Human-readable or schema-versioned JSON | Same output format |
+| Hosting | WSGI/ASGI, cPanel, bounded Docker/Nginx heuristics | Django initialization |
+| Output | Text, JSON, HTML and SARIF | Same output format |
 
 ### Optional trusted runtime checks
 
@@ -89,8 +89,9 @@ and `findings`. See [report format](docs/report-format.md).
 ## Scope and limitations
 
 - Static mode inspects an inferred/selected settings module and bounded local imports; it does not
-  evaluate environment variables, expressions, wildcard imports, arbitrary Python,
-  or complex settings layering. Arbitrary side effects can invalidate literal assumptions.
+  evaluate environment variables, execute arbitrary Python, or resolve complex settings layering.
+  It recognizes bounded literal list composition, common pathlib path expressions, and local
+  wildcard imports with a literal __all__. Side effects can invalidate literal assumptions.
 - No network requests, secret-store requests, or target project execution in static mode.
 - Reports do not include literal credential values or raw exceptions.
 - A nonliteral setting is not automatically insecure; inspect it in a trusted environment.
@@ -122,7 +123,10 @@ This development release adds conservative local split-settings resolution, part
 dictionary analysis, location-aware findings, and HTML/SARIF reporting. Environment
 references remain **unknown** unless the effective value can be verified; the
 tool does not read or print secrets. A Docker or nginx hosting profile identifies
-project-local configuration, not a live container or proxy.
+project-local configuration, not a live container or proxy. The Docker profile reports explicit
+root USER, mutable latest tags, and broad COPY without a readable .dockerignore. The Nginx
+profile identifies a simple X-Forwarded-Proto directive, not trusted proxy behavior. Complex
+syntax, includes and effective settings require review.
 
 Use the unambiguous command name (`django-doctor` remains a compatibility alias):
 

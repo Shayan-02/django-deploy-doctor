@@ -33,3 +33,35 @@ jobs:
       - run: python -m pip install . '${{ matrix.django }}'
       - run: python -m unittest discover -s tests -v
       - run: python -m pip wheel --no-deps . -w dist
+  portability:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install . 'Django>=5.2,<5.3'
+      - run: python -m unittest discover -s tests -v
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run diagnostic action against intentionally insecure fixture
+        id: doctor
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/sample_project
+          settings: config.settings
+          format: sarif
+          report: smoke.sarif
+      - name: Assert diagnostics failed as expected and produced SARIF
+        env:
+          OUTCOME: ${{ steps.doctor.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          python -c "import json; d=json.load(open('smoke.sarif')); assert any(r['ruleId']=='DJD101' for r in d['runs'][0]['results'])"

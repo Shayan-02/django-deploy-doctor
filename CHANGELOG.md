@@ -13,3 +13,12 @@
 - Independent rules, added security checks, environment-origin hints, HTML and SARIF.
 - Docker/nginx project configuration detection; composite static GitHub Action.
 - Unambiguous CLI name, repeatable rule exclusions, PyPI release workflow.
+
+
+### Additional preview hardening
+
+- Recognize common pathlib expressions, literal list composition, and explicit local
+  wildcard export lists without executing target code.
+- Additional cookie/header checks; bounded Docker and Nginx source heuristics
+  with file/line provenance and conservative unknown results.
+- Windows/macOS CI and an end-to-end composite action fixture check.

@@ -10,6 +10,13 @@ from .model import Finding
 
 UNKNOWN = object()
 MISSING = object()
+_PATH_CONSTRUCTOR = object()
+
+
+@dataclass(frozen=True)
+class PathExpression:
+    """A syntactically recognized path expression, not a resolved filesystem path."""
+
 
 
 @dataclass
@@ -69,6 +76,35 @@ def _value(node, values):
     """Interpret a small, bounded subset of expressions; never evaluate code."""
     if isinstance(node, ast.Name):
         return values.get(node.id, UNKNOWN)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        items = [_value(item, values) for item in node.elts]
+        if any(item is UNKNOWN for item in items):
+            return UNKNOWN
+        return items if isinstance(node, ast.List) else tuple(items)
+    if isinstance(node, ast.BinOp):
+        left, right = _value(node.left, values), _value(node.right, values)
+        if isinstance(node.op, ast.Add) and type(left) is type(right) and isinstance(left, (list, tuple, str)):
+            if len(left) + len(right) <= 10000:
+                return left + right
+        if isinstance(node.op, ast.Div) and isinstance(left, PathExpression) and isinstance(right, str):
+            return PathExpression()
+        return UNKNOWN
+    if isinstance(node, ast.Attribute) and node.attr == "parent":
+        if isinstance(_value(node.value, values), PathExpression):
+            return PathExpression()
+    if isinstance(node, ast.Call) and not node.keywords:
+        if isinstance(node.func, ast.Name) and node.func.id == "str" and "str" not in values:
+            if len(node.args) == 1 and isinstance(_value(node.args[0], values), PathExpression):
+                return PathExpression()
+        if isinstance(node.func, ast.Name) and values.get(node.func.id) is _PATH_CONSTRUCTOR:
+            if len(node.args) == 1 and (
+                isinstance(node.args[0], ast.Name) and node.args[0].id == "__file__"
+                or isinstance(_value(node.args[0], values), str)
+            ):
+                return PathExpression()
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "resolve" and not node.args:
+            if isinstance(_value(node.func.value, values), PathExpression):
+                return PathExpression()
     if isinstance(node, ast.Dict):
         result = {}
         for key, value in zip(node.keys, node.values):
@@ -116,6 +152,12 @@ def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapsho
                     locations[target.id] = (source, stmt.lineno)
                     origins[target.id] = _environment_origin(stmt.value)
                 continue
+        if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name) and isinstance(stmt.op, ast.Add):
+            key = stmt.target.id
+            values[key] = _value(ast.BinOp(left=stmt.target, op=stmt.op, right=stmt.value), values)
+            locations[key] = (source, stmt.lineno)
+            origins[key] = None
+            continue
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
             continue
         if isinstance(stmt, ast.ImportFrom) and importer is not None:
@@ -126,7 +168,21 @@ def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapsho
                     values = {key: UNKNOWN for key in values}
                     origins.clear()
                 for alias in stmt.names:
-                    keys = [k for k in imported.values if not k.startswith("_")] if alias.name == "*" else [alias.name]
+                    if alias.name == "*":
+                        exports = imported.get("__all__")
+                        if exports is MISSING:
+                            keys = [k for k in imported.values if not k.startswith("_")]
+                        elif isinstance(exports, (list, tuple)) and all(isinstance(k, str) for k in exports):
+                            keys = exports
+                        else:
+                            # Dynamic __all__ may overwrite any existing setting.
+                            uncertain = True
+                            values = {key: UNKNOWN for key in values}
+                            locations.clear()
+                            origins.clear()
+                            continue
+                    else:
+                        keys = [alias.name]
                     for key in keys:
                         dest = alias.asname or key
                         values[dest] = imported.get(key)
@@ -136,7 +192,11 @@ def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapsho
         if isinstance(stmt, (ast.Import, ast.ImportFrom)) and not any(a.name == "*" for a in stmt.names):
             for alias in stmt.names:
                 key = alias.asname or alias.name.split(".")[0]
-                values[key] = UNKNOWN
+                values[key] = (
+                    _PATH_CONSTRUCTOR if isinstance(stmt, ast.ImportFrom)
+                    and stmt.level == 0 and stmt.module == "pathlib" and alias.name == "Path"
+                    else UNKNOWN
+                )
                 origins.pop(key, None)
                 locations[key] = (source, stmt.lineno)
             continue
@@ -254,4 +314,7 @@ def scan(root: Path, module: str | None, hosting: str) -> list[Finding]:
             except (SyntaxError, ValueError, OSError, RecursionError):
                 findings.append(Finding("DJD002", "error", "Settings source could not be parsed.", "Check Python syntax and file accessibility."))
     findings.extend(entrypoint_findings(root, module, hosting))
+    from .deployment import analyze_deployment
+
+    findings.extend(analyze_deployment(root, hosting))
     return findings
