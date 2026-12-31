@@ -71,3 +71,20 @@ MIDDLEWARE += ['django.middleware.csrf.CsrfViewMiddleware']
             except OSError:
                 self.skipTest("symlinks are unavailable")
             self.assertFalse(any(f.code in {"DJD206", "DJD207"} for f in scan(root, None, "docker")))
+
+    def test_project_root_alias_has_stable_relative_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp)
+            real = parent / "real"
+            (real / "config").mkdir(parents=True)
+            (real / "config/settings.py").write_text("DEBUG = False")
+            alias = parent / "alias"
+            try:
+                alias.symlink_to(real, target_is_directory=True)
+            except OSError:
+                self.skipTest("directory symlinks are unavailable")
+            snap = load_snapshot(alias, "config.settings")
+            self.assertIs(snap.get("DEBUG"), False)
+            self.assertEqual(snap.locations["DEBUG"], ("config/settings.py", 1))
+            self.assertTrue(any(f.code == "DJD101" and f.path == "config/settings.py"
+                                for f in scan(alias, "config.settings", "generic")))

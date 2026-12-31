@@ -209,6 +209,7 @@ def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapsho
 
 def load_snapshot(root: Path, module: str, *, stack=(), budget=None) -> Snapshot | None:
     """Resolve local split settings only; bound traversal and avoid symlink escapes."""
+    root = root.resolve()
     if budget is None:
         budget = [32]
     if module in stack or len(stack) >= 8 or budget[0] <= 0:
@@ -244,6 +245,7 @@ def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
 
 
 def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Finding]:
+    root = root.resolve()
     findings = []
     package = root.joinpath(*module.split(".")[:-1]) if module and all(p.isidentifier() for p in module.split(".")) else root
     # Search parents for split settings packages (config/settings/production.py).
@@ -297,6 +299,7 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
 
 
 def scan(root: Path, module: str | None, hosting: str) -> list[Finding]:
+    root = root.resolve()
     findings = []
     if not (root / "manage.py").is_file():
         findings.append(Finding("DJD001", "warning", "manage.py not found in the project root.", "Point --path at the directory containing manage.py, or provide --settings."))
