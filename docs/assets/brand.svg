@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="230" viewBox="0 0 1000 230" role="img" aria-labelledby="title description">
+  <title id="title">Django Deploy Doctor</title><desc id="description">A diagnostic checklist mark and the project's wordmark.</desc>
+  <rect x="1" y="1" width="998" height="228" rx="24" fill="#102c23" stroke="#2b5242" stroke-width="2"/>
+  <rect x="52" y="52" width="126" height="126" rx="32" fill="#1b4838" stroke="#39705a" stroke-width="2"/>
+  <rect x="82" y="80" width="66" height="77" rx="9" fill="none" stroke="#bce9cf" stroke-width="5"/>
+  <path d="M96 115l12 12 27-32M97 141h36" fill="none" stroke="#78ddb1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="213" y="117" fill="#f0faf4" font-family="system-ui,Arial,sans-serif" font-size="48" font-weight="750" letter-spacing="-1.7">Django Deploy Doctor</text>
+  <text x="216" y="155" fill="#add4c0" font-family="system-ui,Arial,sans-serif" font-size="23">Catch deployment misconfigurations before shipping.</text>
+</svg>

@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "tool_version": "0.2.0",
+  "mode": "static",
+  "summary": {
+    "error": 1,
+    "warning": 6,
+    "unknown": 3,
+    "info": 5,
+    "pass": 5
+  },
+  "findings": [
+    {
+      "code": "DJD002",
+      "severity": "pass",
+      "message": "Settings source parsed without importing it.",
+      "recommendation": "",
+      "path": null,
+      "line": null,
+      "confidence": null
+    },
+    {
+      "code": "DJD101",
+      "severity": "error",
+      "message": "DEBUG is not the literal False.",
+      "recommendation": "Disable debug in production.",
+      "path": "config/settings.py",
+      "line": 7,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD102",
+      "severity": "warning",
+      "message": "ALLOWED_HOSTS is empty, invalid, or includes a wildcard.",
+      "recommendation": "Specify the actual deployment hostnames.",
+      "path": "config/settings.py",
+      "line": 8,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD103",
+      "severity": "warning",
+      "message": "HTTPS redirection is not explicitly enabled.",
+      "recommendation": "Configure HTTPS at Django or your trusted reverse proxy.",
+      "path": "config/settings.py",
+      "line": 9,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD104",
+      "severity": "warning",
+      "message": "Session cookies are not explicitly HTTPS-only.",
+      "recommendation": "Enable SESSION_COOKIE_SECURE for HTTPS deployments.",
+      "path": "config/settings.py",
+      "line": 11,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD105",
+      "severity": "warning",
+      "message": "CSRF cookies are not explicitly HTTPS-only.",
+      "recommendation": "Enable CSRF_COOKIE_SECURE for HTTPS deployments.",
+      "path": "config/settings.py",
+      "line": 10,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD106",
+      "severity": "pass",
+      "message": "STATIC_ROOT: recognizable path expression; filesystem not verified.",
+      "recommendation": "",
+      "path": "config/settings.py",
+      "line": 16,
+      "confidence": "heuristic"
+    },
+    {
+      "code": "DJD107",
+      "severity": "unknown",
+      "message": "SECRET_KEY appears environment-backed; effective value is not verified.",
+      "recommendation": "Load it from a protected environment or secret store.",
+      "path": "config/settings.py",
+      "line": 6,
+      "confidence": "unknown"
+    },
+    {
+      "code": "DJD108",
+      "severity": "info",
+      "message": "SQLite is configured for the default database.",
+      "recommendation": "Confirm persistence, concurrency, and backups suit the deployment.",
+      "path": "config/settings.py",
+      "line": 12,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD110",
+      "severity": "unknown",
+      "message": "SECURE_HSTS_SECONDS is not explicitly assigned.",
+      "recommendation": "Confirm the effective Django setting.",
+      "path": null,
+      "line": null,
+      "confidence": "unknown"
+    },
+    {
+      "code": "DJD111",
+      "severity": "warning",
+      "message": "SecurityMiddleware not detected.",
+      "recommendation": "Review Django's security middleware.",
+      "path": "config/settings.py",
+      "line": 14,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD112",
+      "severity": "warning",
+      "message": "CSRF middleware not detected.",
+      "recommendation": "Review CSRF protection.",
+      "path": "config/settings.py",
+      "line": 14,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD113",
+      "severity": "info",
+      "message": "SESSION_COOKIE_HTTPONLY is not overridden in inspected source.",
+      "recommendation": "Confirm the Django default and effective settings at runtime.",
+      "path": null,
+      "line": null,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD115",
+      "severity": "info",
+      "message": "SECURE_CONTENT_TYPE_NOSNIFF is not overridden in inspected source.",
+      "recommendation": "Confirm the Django default and effective settings at runtime.",
+      "path": null,
+      "line": null,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD116",
+      "severity": "info",
+      "message": "X_FRAME_OPTIONS is not overridden in inspected source.",
+      "recommendation": "Confirm the Django default and effective settings at runtime.",
+      "path": null,
+      "line": null,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD117",
+      "severity": "info",
+      "message": "SESSION_COOKIE_SAMESITE is not overridden in inspected source.",
+      "recommendation": "Confirm the Django default and effective settings at runtime.",
+      "path": null,
+      "line": null,
+      "confidence": "literal"
+    },
+    {
+      "code": "DJD114",
+      "severity": "unknown",
+      "message": "CSRF_TRUSTED_ORIGINS is not explicitly assigned.",
+      "recommendation": "Confirm the effective Django setting.",
+      "path": null,
+      "line": null,
+      "confidence": "unknown"
+    },
+    {
+      "code": "DJD201",
+      "severity": "pass",
+      "message": "wsgi.py parsed; application binding found.",
+      "recommendation": "",
+      "path": null,
+      "line": null,
+      "confidence": null
+    },
+    {
+      "code": "DJD202",
+      "severity": "pass",
+      "message": "asgi.py parsed; application binding found.",
+      "recommendation": "",
+      "path": null,
+      "line": null,
+      "confidence": null
+    },
+    {
+      "code": "DJD203",
+      "severity": "pass",
+      "message": "Passenger startup file parsed; application binding found.",
+      "recommendation": "Confirm the configured application root and virtual environment on cPanel.",
+      "path": null,
+      "line": null,
+      "confidence": null
+    }
+  ]
+}

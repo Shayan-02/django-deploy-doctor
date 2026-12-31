@@ -22,3 +22,9 @@
 - Additional cookie/header checks; bounded Docker and Nginx source heuristics
   with file/line provenance and conservative unknown results.
 - Windows/macOS CI and an end-to-end composite action fixture check.
+
+### Launch-readiness preview
+
+- Responsive offline HTML reports with severity/search filters and a pinned inline script.
+- Reproducible static corpus benchmark and generated demo reports.
+- Refreshed README, release gates, package verification, browser screenshot artifacts and dependency update configuration.

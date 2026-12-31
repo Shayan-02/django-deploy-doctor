@@ -50,7 +50,8 @@ class FlagshipTests(unittest.TestCase):
         self.assertEqual(loc["region"]["startLine"], 4)
         self.assertEqual(loc["artifactLocation"]["uri"], "settings.py")
         rendered = html_report(report(findings, "static"))
-        self.assertNotIn("<script>", rendered)
+        self.assertEqual(rendered.count("<script>"), 1)  # fixed offline filter script only
+        self.assertIn("Content-Security-Policy", rendered)
         self.assertIn("&lt;script&gt;", rendered)
 
     def test_symlink_settings_escape(self):
