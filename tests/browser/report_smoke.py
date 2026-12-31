@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 with sync_playwright() as runtime:
     browser = runtime.chromium.launch()
     page = browser.new_page(
-        viewport={"width": 1440, "height": 1000}, device_scale_factor=1, color_scheme="light"
+        viewport={"width": 1440, "height": 1100}, device_scale_factor=1, color_scheme="light"
     )
     requests, errors = [], []
     page.on("request", lambda request: requests.append(request.url))
@@ -18,7 +18,11 @@ with sync_playwright() as runtime:
     expect(page.locator("#visible-count")).to_contain_text(" of ")
     expect(page.get_by_text("DJD101", exact=True)).to_be_visible()
     Path("artifacts").mkdir(exist_ok=True)
-    page.screenshot(path="artifacts/doctor-report.png", full_page=True, animations="disabled")
+    # First two columns must not split short rule IDs at the desktop viewport.
+    assert page.locator("#findings tr td:nth-child(2)").first.evaluate(
+        "(cell) => getComputedStyle(cell).whiteSpace"
+    ) == "nowrap"
+    page.screenshot(path="artifacts/doctor-report.png", full_page=False, animations="disabled")
     page.get_by_label("Severity").select_option("error")
     expect(page.get_by_text("DJD101", exact=True)).to_be_visible()
     expect(page.get_by_text("DJD107", exact=True)).not_to_be_visible()
