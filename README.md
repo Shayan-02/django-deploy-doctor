@@ -19,7 +19,8 @@ importing the target project. The tool complements Django's excellent
 ## Quick start
 
 Python 3.10+; no third-party runtime dependencies for static analysis.
-Install from source while the package release is being prepared:
+Install from source while the package release is being prepared. If evaluating
+an open PR, check out that preview branch before installation:
 
 ```bash
 git clone https://github.com/Shayan-02/django-deploy-doctor.git
@@ -45,6 +46,8 @@ The report is standalone, offline, and does not include literal secret values.
 A generated [demo HTML report](docs/demo.html) and its [JSON data](docs/demo-report.json)
 are also included in the repository. Download the HTML and open it locally;
 GitHub's file viewer may show source rather than render the interactive page.
+
+![Real offline diagnostics report captured in Chromium with the synthetic fixture](docs/assets/doctor-report.png)
 
 ## Features
 
@@ -85,7 +88,7 @@ report generation; real project complexity and host performance vary.
 
 - [User guide and runtime safety](docs/guide.md) · [Report schema](docs/report-format.md)
 - [Deployment rules](docs/deployment-rules.md) · [Roadmap](docs/roadmap.md)
-- [Benchmark method and data](docs/benchmarks.md) · [Release checklist](docs/releasing.md)
+- [Benchmark method and data](docs/benchmarks.md) · [Release checklist](docs/releasing.md) · [Launch checklist](docs/launch.md)
 - [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 This is an alpha diagnostic aid, not a security certification or an automatic
