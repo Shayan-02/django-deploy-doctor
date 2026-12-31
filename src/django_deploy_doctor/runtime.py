@@ -30,16 +30,18 @@ def run_runtime(root: Path, module: str, database: bool, timeout: float) -> list
             data = json.loads(report.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return [Finding("DJD301", "error", "Runtime report could not be read.")]
-    if data["status"] == "django_unavailable":
+    if not isinstance(data, dict) or not isinstance(data.get("checks"), list) or not all(isinstance(item, dict) and isinstance(item.get("id"), str) and item.get("severity") in {"error", "warning", "info"} for item in data["checks"]):
+        return [Finding("DJD301", "error", "Runtime report had an invalid shape.")]
+    if data.get("status") == "django_unavailable":
         return [Finding("DJD301", "error", "Django is not importable in this Python environment.", "Run the command inside the project's virtual environment.")]
-    if data["status"] != "ok":
+    if data.get("status") != "ok":
         return [Finding("DJD301", "error", "Django setup or deployment checks failed.", "Run python manage.py check --deploy locally in a trusted environment.")]
     findings = [Finding("DJD301", "pass", "Django setup and deployment checks completed.")]
     for check in data["checks"]:
         findings.append(Finding("DJD302", check["severity"], f"Django check: {check['id']}.",
                                 "See Django's system check reference or run manage.py check --deploy locally."))
     if database:
-        connected = data["database"] == "connected"
+        connected = data.get("database") == "connected"
         findings.append(Finding("DJD303", "pass" if connected else "error",
                                 "Default database connection established and closed." if connected else "Default database connection failed.",
                                 "" if connected else "Verify credentials, network access, driver, and database availability."))

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from importlib.util import resolve_name
 from pathlib import Path
 
 from .model import Finding
@@ -15,6 +16,8 @@ MISSING = object()
 class Snapshot:
     values: dict
     uncertain: bool = False
+    locations: dict = field(default_factory=dict)
+    origins: dict = field(default_factory=dict)
 
     def get(self, name: str):
         return self.values.get(name, UNKNOWN if self.uncertain else MISSING)
@@ -31,8 +34,11 @@ def parse_file(path: Path) -> ast.Module:
 
 def discover_module(root: Path) -> str | None:
     try:
-        tree = parse_file(root / "manage.py")
-    except (OSError, SyntaxError, ValueError):
+        path = root / "manage.py"
+        if not path.resolve().is_relative_to(root.resolve()):
+            return None
+        tree = parse_file(path)
+    except (OSError, SyntaxError, ValueError, RecursionError):
         return None
     modules = set()
     for node in ast.walk(tree):
@@ -53,100 +59,128 @@ def discover_module(root: Path) -> str | None:
 def resolve_settings(root: Path, module: str) -> Path | None:
     if not module or not all(part.isidentifier() for part in module.split(".")):
         return None
+    root = root.resolve()
     base = root.joinpath(*module.split("."))
     candidates = (base.with_suffix(".py"), base / "__init__.py")
-    return next((p for p in candidates if p.is_file()), None)
+    return next((p for p in candidates if p.is_file() and p.resolve().is_relative_to(root)), None)
 
 
-def inspect_settings(tree: ast.Module) -> Snapshot:
-    """Track only directly assigned literals; opaque statements invalidate certainty.
+def _value(node, values):
+    """Interpret a small, bounded subset of expressions; never evaluate code."""
+    if isinstance(node, ast.Name):
+        return values.get(node.id, UNKNOWN)
+    if isinstance(node, ast.Dict):
+        result = {}
+        for key, value in zip(node.keys, node.values):
+            if key is None:
+                return UNKNOWN
+            key = _value(key, values)
+            if not isinstance(key, (str, int, float, bool, type(None))):
+                return UNKNOWN
+            result[key] = _value(value, values)
+        return result
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, RecursionError):
+        return UNKNOWN
 
-    Only top-level literal assignments are interpreted. Opaque right-hand
-    sides remain unknown; arbitrary side effects cannot be resolved.
-    """
-    values = {}
+
+def _environment_origin(node):
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute):
+        if isinstance(node.value.value, ast.Name) and node.value.value.id == "os" and node.value.attr == "environ":
+            return "environment"
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            if (func.value.id, func.attr) == ("os", "getenv") or func.value.id == "env":
+                return "environment"
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Attribute):
+            if isinstance(func.value.value, ast.Name) and func.value.value.id == "os" and func.value.attr == "environ" and func.attr == "get":
+                return "environment"
+        if isinstance(func, ast.Name) and func.id in {"env", "config"}:
+            return "environment"
+    return None
+
+
+def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapshot:
+    """Track literals and local settings imports conservatively."""
+    values, locations, origins = {}, {}, {}
     uncertain = False
     for stmt in tree.body:
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             if all(isinstance(t, ast.Name) for t in targets):
-                try:
-                    value = ast.literal_eval(stmt.value)
-                except (ValueError, TypeError, SyntaxError, RecursionError):
-                    value = UNKNOWN
-                # Do not evaluate opaque expressions. Retain independent literal
-                # settings so ordinary environment-based assignments remain useful.
+                value = _value(stmt.value, values)
                 for target in targets:
                     values[target.id] = value
+                    locations[target.id] = (source, stmt.lineno)
+                    origins[target.id] = _environment_origin(stmt.value)
                 continue
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
-            continue  # module docstring
+            continue
+        if isinstance(stmt, ast.ImportFrom) and importer is not None:
+            imported = importer(stmt)
+            if imported is not None:
+                if imported.uncertain and any(a.name == "*" for a in stmt.names):
+                    uncertain = True
+                    values = {key: UNKNOWN for key in values}
+                    origins.clear()
+                for alias in stmt.names:
+                    keys = [k for k in imported.values if not k.startswith("_")] if alias.name == "*" else [alias.name]
+                    for key in keys:
+                        dest = alias.asname or key
+                        values[dest] = imported.get(key)
+                        locations[dest] = imported.locations.get(key, (source, stmt.lineno))
+                        origins[dest] = imported.origins.get(key)
+                continue
         if isinstance(stmt, (ast.Import, ast.ImportFrom)) and not any(a.name == "*" for a in stmt.names):
             for alias in stmt.names:
-                values[alias.asname or alias.name.split(".")[0]] = UNKNOWN
+                key = alias.asname or alias.name.split(".")[0]
+                values[key] = UNKNOWN
+                origins.pop(key, None)
+                locations[key] = (source, stmt.lineno)
             continue
-        # Wildcard imports, branches, function calls, subscript writes, etc.
-        # may invalidate prior assignments. Later direct literals win.
         uncertain = True
         values = {key: UNKNOWN for key in values}
-    return Snapshot(values, uncertain)
+        origins.clear()
+        locations.clear()
+    return Snapshot(values, uncertain, locations, origins)
 
 
-def _literal_check(snapshot, name, predicate, code, message, advice, severity="warning"):
-    value = snapshot.get(name)
-    if value is UNKNOWN:
-        return Finding(code, "unknown", f"{name} cannot be determined statically.", "Use --runtime in a trusted environment.")
-    if value is MISSING:
-        return Finding(code, "unknown", f"{name} is not explicitly assigned.", "Confirm the effective Django setting.")
-    try:
-        ok = predicate(value)
-    except (TypeError, ValueError):
-        ok = False
-    return Finding(code, "pass", f"{name}: literal check passed.") if ok else Finding(code, severity, message, advice)
+def load_snapshot(root: Path, module: str, *, stack=(), budget=None) -> Snapshot | None:
+    """Resolve local split settings only; bound traversal and avoid symlink escapes."""
+    if budget is None:
+        budget = [32]
+    if module in stack or len(stack) >= 8 or budget[0] <= 0:
+        return None
+    path = resolve_settings(root, module)
+    if path is None:
+        return None
+    budget[0] -= 1
+    package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+
+    def importer(stmt):
+        try:
+            target = resolve_name("." * stmt.level + (stmt.module or ""), package) if stmt.level else stmt.module
+        except (ImportError, ValueError):
+            return None
+        if not target:
+            return None
+        # Only settings-tree imports, not arbitrary dependencies.
+        if target.split(".")[0] != module.split(".")[0]:
+            return None
+        try:
+            return load_snapshot(root, target, stack=(*stack, module), budget=budget)
+        except (OSError, SyntaxError, ValueError, RecursionError):
+            return None
+
+    return inspect_settings(parse_file(path), source=path.relative_to(root).as_posix(), importer=importer)
 
 
 def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
-    findings = [
-        _literal_check(snapshot, "DEBUG", lambda x: x is False, "DJD101",
-                       "DEBUG is not the literal False.", "Disable debug in production.", "error"),
-        _literal_check(snapshot, "ALLOWED_HOSTS",
-                       lambda x: isinstance(x, (tuple, list)) and bool(x) and all(isinstance(y, str) and y and y != "*" for y in x),
-                       "DJD102", "ALLOWED_HOSTS is empty, invalid, or includes a wildcard.",
-                       "Specify the actual deployment hostnames."),
-        _literal_check(snapshot, "SECURE_SSL_REDIRECT", lambda x: x is True, "DJD103",
-                       "HTTPS redirection is not explicitly enabled.", "Configure HTTPS at Django or your trusted reverse proxy."),
-        _literal_check(snapshot, "SESSION_COOKIE_SECURE", lambda x: x is True, "DJD104",
-                       "Session cookies are not explicitly HTTPS-only.", "Enable SESSION_COOKIE_SECURE for HTTPS deployments."),
-        _literal_check(snapshot, "CSRF_COOKIE_SECURE", lambda x: x is True, "DJD105",
-                       "CSRF cookies are not explicitly HTTPS-only.", "Enable CSRF_COOKIE_SECURE for HTTPS deployments."),
-        _literal_check(snapshot, "STATIC_ROOT", lambda x: isinstance(x, str) and bool(x.strip()), "DJD106",
-                       "STATIC_ROOT is empty or not a literal path.", "Configure collectstatic output or document your static storage."),
-    ]
-    key = snapshot.get("SECRET_KEY")
-    if key is UNKNOWN or key is MISSING:
-        findings.append(Finding("DJD107", "unknown", "SECRET_KEY origin could not be verified.", "Load it from a protected environment or secret store."))
-    elif isinstance(key, str):
-        findings.append(Finding("DJD107", "error", "A literal SECRET_KEY is present in settings.", "Move it to a secret store and rotate it if exposed."))
-    else:
-        findings.append(Finding("DJD107", "warning", "SECRET_KEY is not a string literal.", "Verify the effective secret configuration."))
-    db = snapshot.get("DATABASES")
-    if isinstance(db, dict):
-        default = db.get("default")
-        if not isinstance(default, dict) or not default.get("ENGINE"):
-            findings.append(Finding("DJD108", "error", "The default database engine is missing.", "Configure DATABASES['default']['ENGINE']."))
-        else:
-            engine = default["ENGINE"]
-            if engine == "django.db.backends.sqlite3":
-                findings.append(Finding("DJD108", "info", "SQLite is configured for the default database.", "Confirm persistence, concurrency, and backups suit the deployment."))
-            elif isinstance(engine, str):
-                findings.append(Finding("DJD108", "info", "A database engine is configured; connectivity was not tested."))
-            else:
-                findings.append(Finding("DJD108", "warning", "The database engine is not a literal string.", "Verify the effective database engine."))
-        if any(isinstance(v, dict) and isinstance(v.get("PASSWORD"), str) and v["PASSWORD"] for v in db.values()):
-            findings.append(Finding("DJD109", "error", "A literal database password is present.", "Use a protected secret source and rotate exposed credentials."))
-    else:
-        findings.append(Finding("DJD108", "unknown", "DATABASES cannot be inspected statically.", "Use --runtime --database in a trusted project if appropriate."))
-    return findings
+    from .rules import analyze_snapshot as evaluate
+
+    return evaluate(snapshot)
 
 
 def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Finding]:
@@ -157,7 +191,7 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
     if package != root and package.parent.is_relative_to(root):
         search_dirs.append(package.parent)
     for filename, code in (("wsgi.py", "DJD201"), ("asgi.py", "DJD202")):
-        existing = next((p / filename for p in search_dirs if (p / filename).is_file()), None)
+        existing = next((p / filename for p in search_dirs if (p / filename).is_file() and (p / filename).resolve().is_relative_to(root.resolve())), None)
         if existing is None:
             findings.append(Finding(code, "info", f"{filename} not found in the inferred package.", "A deployment may use a custom entry point."))
             continue
@@ -174,7 +208,7 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
             findings.append(Finding(code, "error", f"{filename} could not be parsed.", "Check file access and Python syntax."))
     if hosting == "cpanel":
         path = root / "passenger_wsgi.py"
-        if not path.is_file():
+        if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             findings.append(Finding("DJD203", "warning", "passenger_wsgi.py was not found at the project root.", "Confirm the Passenger startup file configured by your host."))
         else:
             try:
@@ -189,6 +223,16 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
                                         "Confirm the configured application root and virtual environment on cPanel."))
             except (OSError, SyntaxError, ValueError, RecursionError):
                 findings.append(Finding("DJD203", "error", "Passenger startup file could not be parsed."))
+    if hosting == "docker":
+        dockerfile = root / "Dockerfile"
+        if not dockerfile.is_file() or not dockerfile.resolve().is_relative_to(root.resolve()):
+            findings.append(Finding("DJD204", "warning", "Dockerfile not found at project root."))
+        else:
+            findings.append(Finding("DJD204", "info", "Dockerfile found; image execution and configuration were not verified.", path="Dockerfile"))
+    if hosting == "nginx":
+        candidates = [root / "nginx.conf", root / "deploy/nginx.conf"]
+        config = next((p for p in candidates if p.is_file() and p.resolve().is_relative_to(root.resolve())), None)
+        findings.append(Finding("DJD205", "info" if config else "unknown", "Nginx configuration found; effective proxy and TLS must be verified." if config else "No project-local Nginx configuration found.", path=config.relative_to(root).as_posix() if config else None))
     return findings
 
 
@@ -206,7 +250,7 @@ def scan(root: Path, module: str | None, hosting: str) -> list[Finding]:
             try:
                 tree = parse_file(path)
                 findings.append(Finding("DJD002", "pass", "Settings source parsed without importing it."))
-                findings.extend(analyze_snapshot(inspect_settings(tree)))
+                findings.extend(analyze_snapshot(load_snapshot(root, module) or inspect_settings(tree)))
             except (SyntaxError, ValueError, OSError, RecursionError):
                 findings.append(Finding("DJD002", "error", "Settings source could not be parsed.", "Check Python syntax and file accessibility."))
     findings.extend(entrypoint_findings(root, module, hosting))

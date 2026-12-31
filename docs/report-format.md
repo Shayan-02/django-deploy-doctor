@@ -33,3 +33,12 @@ and severity in integrations. A diagnostic code may repeat (for Django check IDs
 
 Absence of a finding (for example DJD109 when configuration cannot be statically
 evaluated) is not evidence that the underlying setting is safe.
+
+## Location fields and SARIF
+
+Version 1 JSON findings additionally include nullable `path`, `line` and
+`confidence`. Paths are relative to the project root and may refer to a local
+imported settings module. Missing locations mean the source could not be tied to
+a specific assignment. `--format sarif` emits SARIF 2.1.0, omitting successful
+findings; `--format html` renders an escaped standalone report. Both formats
+preserve unknown findings and exit status; neither contains setting values.

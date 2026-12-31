@@ -11,7 +11,7 @@ It is an early alpha, not a security audit or an automatic deployment tool.
 ## Installation
 
 Python 3.10+; the static scanner requires no third-party runtime dependencies.
-Install from a local checkout (not yet published on PyPI):
+Install from a local checkout (PyPI release automation is provided; publication requires maintainer configuration):
 
 ```bash
 git clone https://github.com/Shayan-02/django-deploy-doctor.git
@@ -88,9 +88,9 @@ and `findings`. See [report format](docs/report-format.md).
 
 ## Scope and limitations
 
-- Static mode inspects a single inferred/selected settings module; it does not
+- Static mode inspects an inferred/selected settings module and bounded local imports; it does not
   evaluate environment variables, expressions, wildcard imports, arbitrary Python,
-  or settings layering. Arbitrary side effects can invalidate literal assumptions.
+  or complex settings layering. Arbitrary side effects can invalidate literal assumptions.
 - No network requests, secret-store requests, or target project execution in static mode.
 - Reports do not include literal credential values or raw exceptions.
 - A nonliteral setting is not automatically insecure; inspect it in a trusted environment.
@@ -115,3 +115,43 @@ and [security policy](SECURITY.md).
 ## License
 
 MIT. Maintained by Shayan Shahbazi.
+
+## Preview: 0.2.0
+
+This development release adds conservative local split-settings resolution, partial
+dictionary analysis, location-aware findings, and HTML/SARIF reporting. Environment
+references remain **unknown** unless the effective value can be verified; the
+tool does not read or print secrets. A Docker or nginx hosting profile identifies
+project-local configuration, not a live container or proxy.
+
+Use the unambiguous command name (`django-doctor` remains a compatibility alias):
+
+```bash
+django-deploy-doctor check --settings config.settings.production --format sarif > report.sarif
+django-deploy-doctor check --hosting cpanel --format html > report.html
+django-deploy-doctor check --hosting docker --strict
+```
+
+Local composite GitHub Action (check out this repository or reference a published
+commit SHA); the action only performs static scanning:
+
+```yaml
+- uses: Shayan-02/django-deploy-doctor@REPLACE_WITH_COMMIT_SHA
+  with:
+    settings: config.settings.production
+    format: sarif
+    report: django-deploy-report.sarif
+```
+
+Upload that report with your repository's configured SARIF integration if needed.
+PyPI release automation is available but the maintainer must configure the
+protected `pypi` environment and a PyPI trusted publisher before tagging a release.
+No package availability is implied by this configuration.
+
+### Limitations
+
+This is a diagnostic aid, not a security certification. Static evaluation only
+supports a small subset of Python and bounded local imports; arbitrary side
+effects, complex settings layering, actual TLS and proxy behavior still require
+a trusted runtime or staging review. The included sample fixture is intentionally
+insecure. Never run runtime mode against untrusted projects.

@@ -11,6 +11,9 @@ class Finding:
     severity: Severity
     message: str
     recommendation: str = ""
+    path: str | None = None
+    line: int | None = None
+    confidence: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
