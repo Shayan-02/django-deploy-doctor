@@ -1,117 +1,127 @@
+<p align="center">
+  <img src="docs/assets/brand.svg" alt="Django Deploy Doctor — deployment diagnostics" width="850">
+</p>
+
 # Django Deploy Doctor
 
-Read-only **static** deployment diagnostics for Django applications, with optional
-runtime deployment checks and a cPanel/Passenger profile.
+[![CI](https://github.com/Shayan-02/django-deploy-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/Shayan-02/django-deploy-doctor/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
+[![License](https://img.shields.io/badge/license-MIT-78ddb1)](LICENSE)
+[![Status](https://img.shields.io/badge/status-alpha-orange)](CHANGELOG.md)
 
-Django already provides an excellent `manage.py check --deploy` command.
-Deploy Doctor complements it by inspecting project files without importing them,
-flagging common deployment misconfigurations, and providing a structured report for CI.
-It is an early alpha, not a security audit or an automatic deployment tool.
+**Catch common Django deployment misconfigurations before shipping.**
+Read-only static diagnostics inspect settings and hosting artifacts without
+importing the target project. The tool complements Django's excellent
+`manage.py check --deploy`; it does not replace runtime or staging validation.
 
-## Installation
+[Quick start](#quick-start) · [Demo report](#explore-the-demo) · [Rule reference](#rule-reference) · [Features](#features) · [CI integration](#ci-integration) · [Documentation](#documentation)
 
-Python 3.10+; the static scanner requires no third-party runtime dependencies.
-Install from a local checkout (not yet published on PyPI):
+## Quick start
+
+Python 3.10+; no third-party runtime dependencies for static analysis.
+Download the reviewed wheel or source distribution from [GitHub Releases](https://github.com/Shayan-02/django-deploy-doctor/releases), or install from source. PyPI publishing is not presumed. If evaluating an open PR, check out that preview branch before installation:
 
 ```bash
 git clone https://github.com/Shayan-02/django-deploy-doctor.git
 cd django-deploy-doctor
 python -m pip install .
-django-doctor --version
+django-deploy-doctor check --path /path/to/your/project --settings config.settings
 ```
 
-## Quick start
+The compatibility command `django-doctor` also works. Static checks run on
+Linux, macOS and Windows; trusted runtime checks need Django in the target
+virtual environment. For this preview, install a reviewed branch or the verified
+Actions build artifact; do not assume the package is published to PyPI.
 
-From the directory that contains your Django project's manage.py:
+For artifacts, extract the wheel/sdist and `SHA256SUMS` into the same directory;
+verify checksums before installing the wheel (`sha256sum -c SHA256SUMS` on Linux,
+`shasum -a 256 -c SHA256SUMS` on macOS, or `Get-FileHash -Algorithm SHA256`
+on Windows). [Verification details](docs/releasing.md).
+
+## Explore the demo
+
+Run the scanner on its included intentionally insecure synthetic project:
 
 ```bash
-django-doctor check
-django-doctor check --path /path/to/project --settings config.settings
-django-doctor check --path /path/to/project --hosting cpanel
-django-doctor check --format json --strict
+django-deploy-doctor check --path examples/sample_project --hosting cpanel --format html > report.html
 ```
 
-Try the included deliberately insecure fixture from the repository root:
+The example intentionally returns exit code 1. Open `report.html` in your
+browser to filter findings by severity or search rule IDs and source files.
+The report is standalone, offline, and does not include literal secret values.
 
-```bash
-django-doctor check --path examples/sample_project --hosting cpanel
-```
+The [offline walkthrough](docs/index.html) introduces three representative findings
+and their limitations. Download the `docs` folder to use it locally; Pages-ready
+assets are included but a public Pages deployment is not assumed.
 
-Example findings (abbreviated):
+A generated [demo HTML report](docs/demo.html) and its [JSON data](docs/demo-report.json)
+are also included in the repository. Download the HTML and open it locally;
+GitHub's file viewer may show source rather than render the interactive page.
 
-```text
-[PASS   ] DJD002 Settings source parsed without importing it.
-[ERROR  ] DJD101 DEBUG is not the literal False.
-[WARNING] DJD102 ALLOWED_HOSTS is empty, invalid, or includes a wildcard.
-[UNKNOWN] DJD107 SECRET_KEY origin could not be verified.
-[PASS   ] DJD203 Passenger startup file parsed; application binding found.
-```
+![Real offline diagnostics report captured in Chromium with the synthetic fixture](docs/assets/doctor-report.png)
 
 ## Features
 
-| Area | Static mode | Opt-in runtime |
+| Area | Static (default) | Trusted runtime (opt-in) |
 | --- | --- | --- |
-| Settings | Literal checks; dynamic values reported as unknown | Native Django deployment checks |
-| Security | DEBUG, allowed hosts, HTTPS cookies, literal secrets | Django's system check IDs |
-| Static files | Explicit literal STATIC_ROOT | Native checks only |
-| Database | Engine presence, literal password | Attempt connection to default database |
-| Hosting | Inferred WSGI/ASGI source; cPanel Passenger entry point | Django initialization |
-| Output | Human-readable or schema-versioned JSON | Same output format |
+| Security | DEBUG, hosts, HTTPS cookies, headers, literal secrets | Django's native deployment check IDs |
+| Settings | Bounded split settings, explicit exports, literal lists/path expressions | Effective installed Django settings |
+| Database | Engine and literal credential findings | Optional default database connectivity |
+| Hosting | WSGI, ASGI, cPanel, Dockerfile and Nginx heuristics | Django app initialization |
+| Reporting | Text, versioned JSON, standalone HTML, SARIF | Same formats |
 
-### Optional trusted runtime checks
+Dynamic or unsupported settings are reported as **unknown**, not silently
+assumed secure. Runtime mode executes trusted project code and is not sandboxed.
 
-Run inside the **target project's virtual environment**:
-
-```bash
-django-doctor check --runtime --settings config.settings
-django-doctor check --runtime --database --timeout 45
-```
-
-**Only enable runtime mode for trusted project code.** Django setup, app hooks,
-native checks, and optional database connection may run code, use the network, or
-have effects beyond this tool's control. The worker is time-bounded, not a sandbox.
-It does not intentionally run migrations, modify source files, or query application
-data. Runtime check output contains identifiers rather than raw third-party
-diagnostic text. Inspect detailed errors locally with Django's own diagnostic commands.
-
-### CI and exit codes
-
-Use `django-doctor check --strict --format json` for a conservative gate.
-A static "pass" means that particular literal check passed, not that the app is safe.
-
-- **0:** no error-level findings (in strict mode, no warnings or unknown findings either).
-- **1:** error(s); also warnings/unknown results when strict.
-- **2:** invalid CLI arguments.
-
-JSON output exposes `schema_version`, `tool_version`, `mode`, `summary`,
-and `findings`. See [report format](docs/report-format.md).
-
-## Scope and limitations
-
-- Static mode inspects a single inferred/selected settings module; it does not
-  evaluate environment variables, expressions, wildcard imports, arbitrary Python,
-  or settings layering. Arbitrary side effects can invalidate literal assumptions.
-- No network requests, secret-store requests, or target project execution in static mode.
-- Reports do not include literal credential values or raw exceptions.
-- A nonliteral setting is not automatically insecure; inspect it in a trusted environment.
-- The cPanel profile is heuristic and does not change hosting settings or verify a live
-  Passenger deployment. It does not validate DNS, actual TLS, proxy behavior,
-  database migrations, or the real web server.
-- Review all findings; production readiness remains the operator's responsibility.
-
-## Development
+## Rule reference
 
 ```bash
-python -m pip install -e .
-python -m unittest discover -s tests -v
-# Optional real Django integration test:
-python -m pip install 'Django>=5.2,<5.3'
-python -m unittest discover -s tests -v
+django-deploy-doctor rules
+django-deploy-doctor rules DJD101
+django-deploy-doctor rules DJD107 --format json
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [roadmap](docs/roadmap.md),
-and [security policy](SECURITY.md).
+The catalog describes every built-in identifier without reading a project. A rule
+may report pass, warning, error, unknown, or info depending on the inspected source.
 
-## License
+## CI integration
 
-MIT. Maintained by Shayan Shahbazi.
+```yaml
+- uses: Shayan-02/django-deploy-doctor@REPLACE_WITH_REVIEWED_COMMIT_SHA
+  with:
+    settings: config.settings.production
+    format: sarif
+    report: django-deploy-report.sarif
+```
+
+The composite GitHub Action runs static diagnostics only. Use `--strict`
+to fail on warnings and unknowns in addition to errors. Exit codes: 0 = no
+blocking findings, 1 = blocking findings, 2 = invalid arguments.
+
+## Benchmarks
+
+The scanner processed **500 small synthetic projects in 0.259 s** (median of
+three sequential scans, about 0.52 ms/project). This excludes CLI startup and
+report generation; real project complexity and host performance vary.
+
+[Reproduce the benchmark and review raw measurements](docs/benchmarks.md).
+
+## FAQ and feedback
+
+- **No Django installed?** Static mode needs only Python. Trusted runtime mode needs your project's installed Django.
+- **Unknown finding?** Inspect effective settings in a trusted environment; do not assume unknown means insecure or safe.
+- **Exit code 1 on the sample?** This is intentional; the fixture contains deployment errors.
+- **False positive or missing rule?** [Open an issue](https://github.com/Shayan-02/django-deploy-doctor/issues) with a minimized synthetic reproduction, never production secrets.
+
+## Documentation
+
+- [User guide and runtime safety](docs/guide.md) · [Report schema](docs/report-format.md)
+- [Deployment rules](docs/deployment-rules.md) · [Roadmap](docs/roadmap.md)
+- [Benchmark method and data](docs/benchmarks.md) · [Release checklist](docs/releasing.md) · [Launch checklist](docs/launch.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+
+This is an alpha diagnostic aid, not a security certification or an automatic
+deployment tool. Verify effective configuration, TLS, migrations, secrets and
+hosting infrastructure in a trusted staging environment.
+
+MIT · Maintained by Shayan Shahbazi.

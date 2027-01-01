@@ -13,8 +13,10 @@ jobs:
       matrix:
         python: ['3.10', '3.11', '3.12', '3.13']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install .
@@ -24,12 +26,109 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        django: ['Django>=5.2,<5.3', 'Django>=6.0,<6.1']
+        django: ['Django>=5.2.20,<5.3', 'Django>=6.0.11,<6.1', 'Django>=6.1.4,<6.2']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - run: python -m pip install --upgrade pip setuptools wheel
       - run: python -m pip install . '${{ matrix.django }}'
+      - run: python scripts/audit_environment.py dependency-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: integration-audit-${{ strategy.job-index }}
+          path: dependency-audit.json
+          if-no-files-found: warn
       - run: python -m unittest discover -s tests -v
       - run: python -m pip wheel --no-deps . -w dist
+  portability:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install . 'Django>=5.2.20,<5.3'
+      - run: python -m unittest discover -s tests -v
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Create harmless workspace module-shadowing fixture
+        run: |
+          echo 'raise RuntimeError("workspace pip module must not execute")' > pip.py
+      - name: Run diagnostic action against intentionally insecure fixture
+        id: doctor
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/sample_project
+          settings: config.settings
+          format: sarif
+          report: smoke.sarif
+      - name: Assert diagnostics failed as expected and produced SARIF
+        env:
+          OUTCOME: ${{ steps.doctor.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          python -I -c "import json; d=json.load(open('smoke.sarif')); assert any(r['ruleId']=='DJD101' for r in d['runs'][0]['results'])"
+      - name: Prepare symlink output guard fixture
+        run: |
+          printf 'outside guard sentinel\n' > "$RUNNER_TEMP/doctor-guard.txt"
+          ln -s "$RUNNER_TEMP/doctor-guard.txt" unsafe-report.sarif
+      - name: Refuse unsafe output path
+        id: unsafe
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/sample_project
+          settings: config.settings
+          format: sarif
+          report: unsafe-report.sarif
+      - name: Assert outside guard intact
+        env:
+          OUTCOME: ${{ steps.unsafe.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          test -L unsafe-report.sarif
+          test "$(cat "$RUNNER_TEMP/doctor-guard.txt")" = 'outside guard sentinel'
+  package:
+    uses: ./.github/workflows/build-distributions.yml
+  report-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip setuptools wheel
+      - run: python -m pip install . playwright
+      - run: python scripts/audit_environment.py browser-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: browser-dependency-audit
+          path: browser-audit.json
+          if-no-files-found: warn
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/build_demo.py --check
+      - run: python tests/browser/report_smoke.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: django-doctor-demo-screenshot
+          path: artifacts/*.png
+          if-no-files-found: error

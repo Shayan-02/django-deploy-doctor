@@ -1,0 +1,41 @@
+{
+  "benchmark": "synthetic split-settings static corpus; sequential scan",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "repeats": 3,
+  "results": [
+    {
+      "projects": 10,
+      "median_seconds": 0.00618,
+      "projects_per_second": 1619.27,
+      "median_ms_per_project": 0.618,
+      "trial_seconds": [
+        0.0072,
+        0.00578,
+        0.00618
+      ]
+    },
+    {
+      "projects": 100,
+      "median_seconds": 0.05486,
+      "projects_per_second": 1822.78,
+      "median_ms_per_project": 0.549,
+      "trial_seconds": [
+        0.05901,
+        0.0499,
+        0.05486
+      ]
+    },
+    {
+      "projects": 500,
+      "median_seconds": 0.2592,
+      "projects_per_second": 1929.02,
+      "median_ms_per_project": 0.518,
+      "trial_seconds": [
+        0.25738,
+        0.26339,
+        0.2592
+      ]
+    }
+  ]
+}

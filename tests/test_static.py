@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from django_deploy_doctor.static import (
-    UNKNOWN, analyze_snapshot, discover_module, inspect_settings, resolve_settings, scan
+    UNKNOWN, PathExpression, analyze_snapshot, discover_module, inspect_settings, resolve_settings, scan
 )
 
 
@@ -37,7 +37,7 @@ SECRET_KEY = os.getenv("MY_KEY")
 STATIC_ROOT = Path("static")
 """))
         self.assertIs(snapshot.get("SECRET_KEY"), UNKNOWN)
-        self.assertIs(snapshot.get("STATIC_ROOT"), UNKNOWN)
+        self.assertIsInstance(snapshot.get("STATIC_ROOT"), PathExpression)
         self.assertIs(snapshot.get("DEBUG"), False)
 
     def test_branch_and_mutation_invalidate_prior_literals(self):
@@ -74,7 +74,7 @@ DATABASES = {"default": {"ENGINE": "django.db.backends.mysql", "PASSWORD": "secr
             (root / "config/settings.py").write_text("raise RuntimeError('must never execute')\nDEBUG = True")
             module = discover_module(root)
             self.assertEqual(module, "config.settings")
-            self.assertEqual(resolve_settings(root, module), root / "config/settings.py")
+            self.assertEqual(resolve_settings(root, module), (root / "config/settings.py").resolve())
             self.assertTrue(any(f.code == "DJD101" and f.severity == "error" for f in scan(root, module, "generic")))
 
     def test_syntax_error_redacted(self):

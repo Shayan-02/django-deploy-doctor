@@ -1,0 +1,80 @@
+name: Build and verify release distributions
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Match release tag to package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python -c "import os,tomllib; v=tomllib.load(open('pyproject.toml','rb'))['project']['version']; assert os.environ['GITHUB_REF_NAME']=='v'+v"
+      - name: Run release test suite and verify demo
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install build twine
+          python -m pip install . 'Django>=5.2.20,<5.3'
+          python -m unittest discover -s tests -v
+          python scripts/build_demo.py --check
+          python benchmarks/static_scan.py --projects 5 --repeats 1
+      - name: Audit resolved release environment for known Python advisories
+        run: python scripts/audit_environment.py release-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: release-dependency-audit
+          path: release-audit.json
+          if-no-files-found: warn
+      - name: Build and verify wheel and source distribution
+        run: |
+          python -m build --outdir dist
+          python -m twine check --strict dist/*
+          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Smoke-test each distribution in a clean environment
+        shell: bash
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          test "${#wheels[@]}" -eq 1
+          test "${#sdists[@]}" -eq 1
+          expected=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          for artifact in "${wheels[@]}" "${sdists[@]}"; do
+            artifact=$(realpath "$artifact")
+            echo "Testing installed artifact: $artifact"
+            venv=$(mktemp -d "$RUNNER_TEMP/doctor-install.XXXXXX")
+            python -m venv "$venv"
+            (
+              cd "$venv"
+              unset PYTHONPATH
+              "$venv/bin/python" -m pip install --no-deps "$artifact"
+              "$venv/bin/python" -m pip check
+              test "$("$venv/bin/django-deploy-doctor" --version)" = "$expected"
+              test "$("$venv/bin/django-doctor" --version)" = "$expected"
+              "$venv/bin/django-deploy-doctor" rules DJD101 --format json > rule.json
+              "$venv/bin/python" -c "import json; d=json.load(open('rule.json')); assert d[0]['code']=='DJD101'"
+              "$venv/bin/python" -I -c "import sys,importlib.metadata as m,django_deploy_doctor as d; assert d.__version__==m.version('django-deploy-doctor')==sys.argv[1]" "$expected"
+              status=0
+              "$venv/bin/django-deploy-doctor" check --path "$GITHUB_WORKSPACE/examples/sample_project" --settings config.settings --format json > report.json || status=$?
+              test "$status" -eq 1
+              "$venv/bin/python" -c "import json,sys; d=json.load(open('report.json')); assert d['tool_version']==sys.argv[1] and d['mode']=='static' and any(f['code']=='DJD101' and f['severity']=='error' for f in d['findings'])" "$expected"
+            )
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
