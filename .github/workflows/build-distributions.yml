@@ -38,9 +38,11 @@ jobs:
         run: |
           python -m build --outdir dist
           python -m twine check --strict dist/*
+          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
       - name: Smoke-test each distribution in a clean environment
         shell: bash
         run: |
+          (cd dist && sha256sum -c SHA256SUMS)
           shopt -s nullglob
           wheels=(dist/*.whl)
           sdists=(dist/*.tar.gz)
@@ -59,6 +61,8 @@ jobs:
               "$venv/bin/python" -m pip check
               test "$("$venv/bin/django-deploy-doctor" --version)" = "$expected"
               test "$("$venv/bin/django-doctor" --version)" = "$expected"
+              "$venv/bin/django-deploy-doctor" rules DJD101 --format json > rule.json
+              "$venv/bin/python" -c "import json; d=json.load(open('rule.json')); assert d[0]['code']=='DJD101'"
               "$venv/bin/python" -I -c "import sys,importlib.metadata as m,django_deploy_doctor as d; assert d.__version__==m.version('django-deploy-doctor')==sys.argv[1]" "$expected"
               status=0
               "$venv/bin/django-deploy-doctor" check --path "$GITHUB_WORKSPACE/examples/sample_project" --settings config.settings --format json > report.json || status=$?
@@ -72,4 +76,5 @@ jobs:
           path: |
             dist/*.whl
             dist/*.tar.gz
+            dist/SHA256SUMS
           if-no-files-found: error

@@ -75,7 +75,13 @@ It does not intentionally run migrations, modify source files, or query applicat
 data. Runtime check output contains identifiers rather than raw third-party
 diagnostic text. Inspect detailed errors locally with Django's own diagnostic commands.
 
-### CI and exit codes
+### Rule lookup
+
+Use `django-deploy-doctor rules` to list built-in identifiers, or
+`django-deploy-doctor rules DJD101 --format json` to inspect one. No project is
+read and no code is executed; the catalog is reference metadata, not a finding.
+
+## CI and exit codes
 
 Use `django-doctor check --strict --format json` for a conservative gate.
 A static "pass" means that particular literal check passed, not that the app is safe.

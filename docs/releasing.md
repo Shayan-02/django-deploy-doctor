@@ -4,7 +4,11 @@ CI runs the same reusable release build on branch pushes and pull requests.
 It runs the release tests, builds the wheel and source distribution, checks their
 metadata, installs each artifact in an isolated environment, smoke-tests both CLI
 entry points and scans the synthetic fixture. Download `python-distributions`
-from the successful CI run. This build has read-only repository permissions,
+from the successful CI run; the ZIP contains both distributions and `SHA256SUMS`.
+Extract into a clean directory and run `sha256sum -c SHA256SUMS` (Linux) or
+`shasum -a 256 -c SHA256SUMS` (macOS); on PowerShell, compare `Get-FileHash`
+outputs using `-Algorithm SHA256` against the manifest. The checksum verifies
+integrity, not publisher identity. The PyPI job verifies then removes the manifest. This build has read-only repository permissions,
 uses no publishing credentials, and does not publish to PyPI.
 The release workflow builds on a push of a matching version tag. PyPI publication is disabled by default; it additionally requires repository variable ENABLE_PYPI_PUBLISH=true, a protected pypi environment, and a configured PyPI trusted publisher. For the initial GitHub pre-release, leave this variable unset or false and attach the verified wheel and sdist to the GitHub Release.
 

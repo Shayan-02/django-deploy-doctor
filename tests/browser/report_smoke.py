@@ -30,4 +30,13 @@ with sync_playwright() as runtime:
     expect(page.get_by_text("No findings match the selected filters.")).to_be_visible()
     assert not errors, errors
     assert not any(url.startswith(("http://", "https://")) for url in requests), requests
+    page.goto((Path.cwd() / "docs/index.html").as_uri())
+    expect(page.get_by_role("heading", name="Find deployment mistakes before they ship.")).to_be_visible()
+    page.get_by_text("DJD102 · Wildcard hosts", exact=True).click()
+    expect(page.get_by_text("specify the actual deployed hostnames; check proxy behavior.")).to_be_visible()
+    page.screenshot(path="artifacts/doctor-landing.png", full_page=True, animations="disabled")
+    page.get_by_role("link", name="Open interactive report").click()
+    expect(page.get_by_role("heading", name="Django Deploy Doctor")).to_be_visible()
+    assert not errors, errors
+    assert not any(url.startswith(("http://", "https://")) for url in requests), requests
     browser.close()

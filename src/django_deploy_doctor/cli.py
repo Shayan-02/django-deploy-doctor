@@ -8,6 +8,7 @@ from collections import Counter
 from .reporters import report, sarif, html_report
 
 from . import __version__
+from .catalog import RULES
 from .runtime import run_runtime
 from .static import discover_module, scan
 
@@ -28,12 +29,24 @@ def make_parser():
     check.add_argument("--runtime", action="store_true", help="Execute trusted Django project setup and native deployment checks")
     check.add_argument("--database", action="store_true", help="Attempt an actual default DB connection (requires --runtime)")
     check.add_argument("--timeout", type=float, default=30, help="Runtime timeout in seconds (default: 30)")
+    rules = commands.add_parser("rules", help="List or explain built-in diagnostic identifiers")
+    rules.add_argument("code", nargs="?", type=str.upper, choices=sorted(RULES), help="Optional rule ID")
+    rules.add_argument("--format", choices=["text", "json"], default="text")
     return parser
 
 
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.command == "rules":
+        selected = [args.code] if args.code else sorted(RULES)
+        items = [{"code": code, **RULES[code]} for code in selected]
+        if args.format == "json":
+            print(json.dumps(items, indent=2))
+        else:
+            for item in items:
+                print(f"{item['code']} [{item['category']}] {item['title']}\n  {item['recommendation']}")
+        return 0
     try:
         root = args.path.resolve()
     except (OSError, RuntimeError, ValueError):
