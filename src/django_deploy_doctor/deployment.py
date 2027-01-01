@@ -6,17 +6,14 @@ import re
 from pathlib import Path
 
 from .model import Finding
+from .safe_files import project_file, read_bounded
 
 
 def read_local(root: Path, relative: str):
     path = root / relative
-    if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
+    if project_file(root, path) is None:
         return None
-    with path.open("rb") as stream:
-        raw = stream.read(256_001)
-    if len(raw) > 256_000:
-        raise ValueError("Artifact exceeds limit")
-    return raw.decode("utf-8-sig")
+    return read_bounded(root, path, 256_000).decode("utf-8-sig")
 
 
 def docker_findings(root):

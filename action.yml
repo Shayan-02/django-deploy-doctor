@@ -5,7 +5,7 @@ branding:
   color: green
 inputs:
   path:
-    description: Django project root
+    description: Django project root inside the GitHub workspace
     default: "."
   settings:
     description: Optional dotted settings module
@@ -20,7 +20,7 @@ inputs:
     description: text, json, sarif, or html
     default: sarif
   report:
-    description: Relative path to report
+    description: Relative report file path inside the GitHub workspace
     default: django-deploy-report.sarif
 runs:
   using: composite
@@ -38,8 +38,5 @@ runs:
         DJD_FORMAT: ${{ inputs.format }}
         DJD_REPORT: ${{ inputs.report }}
       run: |
-        python -m pip install "$ACTION_DIR"
-        args=(check --path "$PROJECT_PATH" --hosting "$DJD_HOSTING" --format "$DJD_FORMAT")
-        if [[ -n "$DJD_SETTINGS" ]]; then args+=(--settings "$DJD_SETTINGS"); fi
-        if [[ "$DJD_STRICT" == true ]]; then args+=(--strict); fi
-        django-deploy-doctor "${args[@]}" > "$DJD_REPORT"
+        python -I -m pip install "$ACTION_DIR"
+        python -I -m django_deploy_doctor.action_runner

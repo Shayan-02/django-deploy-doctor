@@ -50,6 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Create harmless workspace module-shadowing fixture
+        run: |
+          echo 'raise RuntimeError("workspace pip module must not execute")' > pip.py
       - name: Run diagnostic action against intentionally insecure fixture
         id: doctor
         continue-on-error: true
@@ -64,7 +67,27 @@ jobs:
           OUTCOME: ${{ steps.doctor.outcome }}
         run: |
           test "$OUTCOME" = failure
-          python -c "import json; d=json.load(open('smoke.sarif')); assert any(r['ruleId']=='DJD101' for r in d['runs'][0]['results'])"
+          python -I -c "import json; d=json.load(open('smoke.sarif')); assert any(r['ruleId']=='DJD101' for r in d['runs'][0]['results'])"
+      - name: Prepare symlink output guard fixture
+        run: |
+          printf 'outside guard sentinel\n' > "$RUNNER_TEMP/doctor-guard.txt"
+          ln -s "$RUNNER_TEMP/doctor-guard.txt" unsafe-report.sarif
+      - name: Refuse unsafe output path
+        id: unsafe
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/sample_project
+          settings: config.settings
+          format: sarif
+          report: unsafe-report.sarif
+      - name: Assert outside guard intact
+        env:
+          OUTCOME: ${{ steps.unsafe.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          test -L unsafe-report.sarif
+          test "$(cat "$RUNNER_TEMP/doctor-guard.txt")" = 'outside guard sentinel'
   package:
     uses: ./.github/workflows/build-distributions.yml
   report-browser:

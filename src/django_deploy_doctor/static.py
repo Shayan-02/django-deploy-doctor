@@ -7,6 +7,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from .model import Finding
+from .safe_files import project_file, read_bounded
 
 UNKNOWN = object()
 MISSING = object()
@@ -30,21 +31,14 @@ class Snapshot:
         return self.values.get(name, UNKNOWN if self.uncertain else MISSING)
 
 
-def parse_file(path: Path) -> ast.Module:
-    # Bound input size so accidental scanning of very large files is avoided.
-    with path.open("rb") as stream:
-        raw = stream.read(2_000_001)
-    if len(raw) > 2_000_000:
-        raise ValueError("File exceeds the inspection size limit")
-    return ast.parse(raw, filename=path.name)
+def parse_file(root: Path, path: Path) -> ast.Module:
+    return ast.parse(read_bounded(root, path, 2_000_000), filename=path.name)
 
 
 def discover_module(root: Path) -> str | None:
     try:
         path = root / "manage.py"
-        if not path.resolve().is_relative_to(root.resolve()):
-            return None
-        tree = parse_file(path)
+        tree = parse_file(root, path)
     except (OSError, SyntaxError, ValueError, RecursionError):
         return None
     modules = set()
@@ -58,6 +52,7 @@ def discover_module(root: Path) -> str | None:
             and node.args[0].value == "DJANGO_SETTINGS_MODULE"
             and isinstance(node.args[1], ast.Constant)
             and isinstance(node.args[1].value, str)
+            and all(part.isidentifier() for part in node.args[1].value.split("."))
         ):
             modules.add(node.args[1].value)
     return next(iter(modules)) if len(modules) == 1 else None
@@ -69,7 +64,7 @@ def resolve_settings(root: Path, module: str) -> Path | None:
     root = root.resolve()
     base = root.joinpath(*module.split("."))
     candidates = (base.with_suffix(".py"), base / "__init__.py")
-    return next((p for p in candidates if p.is_file() and p.resolve().is_relative_to(root)), None)
+    return next((p for p in candidates if project_file(root, p) is not None), None)
 
 
 def _value(node, values):
@@ -154,7 +149,25 @@ def inspect_settings(tree: ast.Module, *, source=None, importer=None) -> Snapsho
                 continue
         if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name) and isinstance(stmt.op, ast.Add):
             key = stmt.target.id
-            values[key] = _value(ast.BinOp(left=stmt.target, op=stmt.op, right=stmt.value), values)
+            previous = values.get(key, UNKNOWN)
+            updated = _value(ast.BinOp(left=stmt.target, op=stmt.op, right=stmt.value), values)
+            if isinstance(previous, list):
+                # Python list += mutates the object; aliases (including those
+                # nested in a dictionary) see the change as well.
+                if not isinstance(updated, list):
+                    uncertain = True
+                    values = {name: UNKNOWN for name in values}
+                    locations.clear()
+                    origins.clear()
+                else:
+                    # Keep aliases in this snapshot synchronized.
+                    aliases = [name for name, value in values.items() if value is previous]
+                    previous[:] = updated
+                    updated = previous
+                    for alias in aliases:
+                        locations[alias] = (source, stmt.lineno)
+                        origins[alias] = None
+            values[key] = updated
             locations[key] = (source, stmt.lineno)
             origins[key] = None
             continue
@@ -235,7 +248,7 @@ def load_snapshot(root: Path, module: str, *, stack=(), budget=None) -> Snapshot
         except (OSError, SyntaxError, ValueError, RecursionError):
             return None
 
-    return inspect_settings(parse_file(path), source=path.relative_to(root).as_posix(), importer=importer)
+    return inspect_settings(parse_file(root, path), source=path.relative_to(root).as_posix(), importer=importer)
 
 
 def analyze_snapshot(snapshot: Snapshot) -> list[Finding]:
@@ -253,12 +266,12 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
     if package != root and package.parent.is_relative_to(root):
         search_dirs.append(package.parent)
     for filename, code in (("wsgi.py", "DJD201"), ("asgi.py", "DJD202")):
-        existing = next((p / filename for p in search_dirs if (p / filename).is_file() and (p / filename).resolve().is_relative_to(root.resolve())), None)
+        existing = next((p / filename for p in search_dirs if project_file(root, p / filename) is not None), None)
         if existing is None:
             findings.append(Finding(code, "info", f"{filename} not found in the inferred package.", "A deployment may use a custom entry point."))
             continue
         try:
-            tree = parse_file(existing)
+            tree = parse_file(root, existing)
             has_application = any(
                 isinstance(n, ast.Name) and n.id == "application" and isinstance(n.ctx, ast.Store)
                 or isinstance(n, ast.alias) and (n.asname or n.name) == "application"
@@ -270,11 +283,11 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
             findings.append(Finding(code, "error", f"{filename} could not be parsed.", "Check file access and Python syntax."))
     if hosting == "cpanel":
         path = root / "passenger_wsgi.py"
-        if not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
+        if project_file(root, path) is None:
             findings.append(Finding("DJD203", "warning", "passenger_wsgi.py was not found at the project root.", "Confirm the Passenger startup file configured by your host."))
         else:
             try:
-                tree = parse_file(path)
+                tree = parse_file(root, path)
                 application = any(
                     isinstance(n, ast.Name) and n.id == "application" and isinstance(n.ctx, ast.Store)
                     or isinstance(n, ast.alias) and (n.asname or n.name) == "application"
@@ -287,13 +300,13 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
                 findings.append(Finding("DJD203", "error", "Passenger startup file could not be parsed."))
     if hosting == "docker":
         dockerfile = root / "Dockerfile"
-        if not dockerfile.is_file() or not dockerfile.resolve().is_relative_to(root.resolve()):
+        if project_file(root, dockerfile) is None:
             findings.append(Finding("DJD204", "warning", "Dockerfile not found at project root."))
         else:
             findings.append(Finding("DJD204", "info", "Dockerfile found; image execution and configuration were not verified.", path="Dockerfile"))
     if hosting == "nginx":
         candidates = [root / "nginx.conf", root / "deploy/nginx.conf"]
-        config = next((p for p in candidates if p.is_file() and p.resolve().is_relative_to(root.resolve())), None)
+        config = next((p for p in candidates if project_file(root, p) is not None), None)
         findings.append(Finding("DJD205", "info" if config else "unknown", "Nginx configuration found; effective proxy and TLS must be verified." if config else "No project-local Nginx configuration found.", path=config.relative_to(root).as_posix() if config else None))
     return findings
 
@@ -301,7 +314,7 @@ def entrypoint_findings(root: Path, module: str | None, hosting: str) -> list[Fi
 def scan(root: Path, module: str | None, hosting: str) -> list[Finding]:
     root = root.resolve()
     findings = []
-    if not (root / "manage.py").is_file():
+    if project_file(root, root / "manage.py") is None:
         findings.append(Finding("DJD001", "warning", "manage.py not found in the project root.", "Point --path at the directory containing manage.py, or provide --settings."))
     if not module:
         findings.append(Finding("DJD002", "unknown", "Could not identify DJANGO_SETTINGS_MODULE.", "Pass --settings config.settings explicitly."))
@@ -311,7 +324,7 @@ def scan(root: Path, module: str | None, hosting: str) -> list[Finding]:
             findings.append(Finding("DJD002", "unknown", "Settings module could not be resolved under the project root.", "Use the correct project root and dotted module."))
         else:
             try:
-                tree = parse_file(path)
+                tree = parse_file(root, path)
                 findings.append(Finding("DJD002", "pass", "Settings source parsed without importing it."))
                 findings.extend(analyze_snapshot(load_snapshot(root, module) or inspect_settings(tree)))
             except (SyntaxError, ValueError, OSError, RecursionError):

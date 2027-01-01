@@ -34,7 +34,10 @@ def make_parser():
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(argv)
-    root = args.path.resolve()
+    try:
+        root = args.path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        parser.error("--path must resolve to an accessible directory")
     if not root.is_dir():
         parser.error("--path must be an existing directory")
     if args.database and not args.runtime:

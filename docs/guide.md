@@ -69,7 +69,8 @@ django-doctor check --runtime --database --timeout 45
 
 **Only enable runtime mode for trusted project code.** Django setup, app hooks,
 native checks, and optional database connection may run code, use the network, or
-have effects beyond this tool's control. The worker is time-bounded, not a sandbox.
+have effects beyond this tool's control. The worker is time-bounded, not a sandbox; process descendants and project
+side effects are not controlled.
 It does not intentionally run migrations, modify source files, or query application
 data. Runtime check output contains identifiers rather than raw third-party
 diagnostic text. Inspect detailed errors locally with Django's own diagnostic commands.
@@ -146,6 +147,13 @@ commit SHA); the action only performs static scanning:
     format: sarif
     report: django-deploy-report.sarif
 ```
+
+The composite Action runs its installer and static scanner in Python isolated
+mode. The project path and report destination must stay inside the GitHub
+workspace. The report's parent directory must exist; symlink and non-regular
+report destinations are refused. Diagnostics that find errors still write the
+report and return exit code 1. Pin a reviewed Action commit and do not provide
+production credentials to untrusted pull request workflows.
 
 Upload that report with your repository's configured SARIF integration if needed.
 PyPI release automation is available but the maintainer must configure the

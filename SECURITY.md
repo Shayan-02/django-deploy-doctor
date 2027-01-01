@@ -10,3 +10,11 @@ Never paste live secrets, tokens, private URLs, production settings, or customer
 
 Static scanning deliberately avoids importing target modules. Runtime mode executes
 trusted project code and is not sandboxed. Do not enable it for untrusted projects.
+
+Static reads are restricted to bounded project-local regular files and reject
+symlink escapes, cyclic links and special files. Scan a stable checkout: this
+is not an OS sandbox against concurrent changes to the filesystem.
+The composite Action uses Python isolated mode and restricts project/report
+paths to the workspace. Use an Action source you trust (pin its commit SHA)
+and read-only workflow permissions. Do not expose production credentials to a
+workflow inspecting an untrusted pull request.
