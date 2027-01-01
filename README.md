@@ -19,8 +19,7 @@ importing the target project. The tool complements Django's excellent
 ## Quick start
 
 Python 3.10+; no third-party runtime dependencies for static analysis.
-Install from source while the package release is being prepared. If evaluating
-an open PR, check out that preview branch before installation:
+Download the reviewed wheel or source distribution from [GitHub Releases](https://github.com/Shayan-02/django-deploy-doctor/releases), or install from source. PyPI publishing is not presumed. If evaluating an open PR, check out that preview branch before installation:
 
 ```bash
 git clone https://github.com/Shayan-02/django-deploy-doctor.git
