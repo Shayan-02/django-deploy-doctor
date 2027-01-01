@@ -1,7 +1,12 @@
 # Maintainer release checklist
 
-Ordinary branch pushes build and verify distributions but do not publish them.
-The existing release workflow publishes to PyPI only for a matching version tag.
+CI runs the same reusable release build on branch pushes and pull requests.
+It runs the release tests, builds the wheel and source distribution, checks their
+metadata, installs each artifact in an isolated environment, smoke-tests both CLI
+entry points and scans the synthetic fixture. Download `python-distributions`
+from the successful CI run. This build has read-only repository permissions,
+uses no publishing credentials, and does not publish to PyPI.
+The release workflow publishes only on a push of a matching version tag.
 The package still needs a configured PyPI project and trusted publisher.
 
 1. Review all CI jobs: supported Python/Django versions, Windows/macOS, composite
@@ -14,8 +19,10 @@ The package still needs a configured PyPI project and trusted publisher.
 4. Configure PyPI Trusted Publishing for the exact GitHub repository and
    `.github/workflows/release.yml` workflow, using the protected `pypi` environment.
    Confirm that the intended package name is available or controlled by the maintainer.
-5. Manually dispatch the release workflow on the reviewed branch for a dry build.
-   Check the wheel/sdist artifact and metadata. No publish job runs on branch dispatch.
+5. Before merging, review the shared release build in the PR's CI run and download
+   its wheel/sdist artifact. No manual dispatch or version tag is required.
+   Once the workflow is on the default branch, it can also be manually dispatched
+   for a dry build; manual dispatch never publishes.
 6. Only after approval, create the exact matching `v<version>` tag on the reviewed
    source. The build, tests and generated demo verification gate publishing.
 7. Verify installation of the released package and CLI from a clean environment.
